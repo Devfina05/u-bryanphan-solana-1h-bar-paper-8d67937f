@@ -8,6 +8,8 @@ Idea in one line: stay close to the equal-weight book that defines the
 baseline, but tilt toward recent strength, cut deep laggards, size by
 inverse volatility, and pull gross exposure down when the median asset
 is falling -- the alpha is mostly drawdown avoided, not winners picked.
+Exposure clipped by the per-name cap is redistributed to uncapped names
+pro rata rather than left in cash.
 """
 
 import math
@@ -94,7 +96,23 @@ def target_weights(symbols):
     if not raw:                       # everything cut: keep the least bad
         raw[scored[0][0]] = 1.0
     total = sum(raw.values())
-    return {sym: min(MAX_WEIGHT, gross * w / total) for sym, w in raw.items()}
+    weights = {sym: gross * w / total for sym, w in raw.items()}
+    # Redistribute whatever the per-name cap clips, so a capped leader
+    # does not leave the clipped exposure sitting in cash: hand the
+    # excess to the uncapped names pro rata, repeating until no name
+    # is over the cap or every name is capped.
+    for _ in range(len(weights)):
+        excess = sum(w - MAX_WEIGHT for w in weights.values() if w > MAX_WEIGHT)
+        if excess <= 0:
+            break
+        weights = {sym: min(MAX_WEIGHT, w) for sym, w in weights.items()}
+        uncapped = {sym: w for sym, w in weights.items() if w < MAX_WEIGHT}
+        room = sum(uncapped.values())
+        if not uncapped or room <= 0:
+            break
+        for sym in uncapped:
+            weights[sym] += excess * uncapped[sym] / room
+    return {sym: min(MAX_WEIGHT, w) for sym, w in weights.items()}
 
 
 def on_batch(state, batch):
